@@ -11,10 +11,11 @@ class SearchAgent():
     PASSWAY_COST = 100 # Assuming for now tht passway cost is always 100.
 
     def _search_path_to_target(self, close_queue: dict, last_state: int, start_state: int) -> Tuple[List[int], float]:
+        # Assumes close_queue is state -> (father, cost, action[, ...]).
         total_cost = 0.0
         actions = []
         while last_state is not start_state:
-            last_state, cost, action = close_queue[last_state]
+            last_state, cost, action = close_queue[last_state][0:3]
             actions.append(action)
             total_cost += cost
         return (actions[::-1], total_cost)
@@ -101,10 +102,10 @@ class GreedyAgent(SearchAgent):
             # Extract state and relevant info from the open queue and add to the close queue.
             h, state, action, cost, terminated, father = open_queue.popitem()[1]
             close_queue[state] = (father, cost, action)
-            expanded_nodes += 1
 
             if self.env.is_final_state(state):
                 return (*self._search_path_to_target(close_queue, state, start_state), expanded_nodes)
+            expanded_nodes += 1
             if terminated:
                 continue
 
@@ -127,12 +128,12 @@ class AStarEpsilonAgent(SearchAgent):
         minimum_f = open_queue.peekitem()[1][0]
         focal_states = [state for state, info in open_queue.items() if info[0] <= (1 + epsilon) * minimum_f]
         
-        heuristics = heapdict.heapdict()
-
-        for state in focal_states:
-            heuristics[state] = self._haifa_heuristic(state)
+        assert focal_states, "The minimal f item is always present"
+        focal_heuristics = [self._haifa_heuristic(state)[0] for state in focal_states]
+        minimum_focal_h = min(focal_heuristics)
+        minimum_focal_state_index = focal_heuristics.index(minimum_focal_h)
         
-        state_to_pop = heuristics.peekitem()[0]
+        state_to_pop = focal_states[minimum_focal_state_index]
         return open_queue.pop(state_to_pop)
 
     def search(self, env: HaifaEnv, epsilon: float = None): 
@@ -146,26 +147,33 @@ class AStarEpsilonAgent(SearchAgent):
         open_queue = heapdict.heapdict()
         h = self._haifa_heuristic(start_state)[0]
         open_queue[start_state] = h/2 ,start_state, None, 0, False, None, 0
-        close_queue = {} # state -> father, cost, action
+        close_queue = {} # state -> father, cost, action, total_cost
+        all_expanded = {} # Same structure as close_queue but without removing nodes that need to be re-expanded.
 
         expanded_nodes = 0
         while open_queue:
             # Extract state and relevant info from the open queue and add to the close queue.
-            f, state, action, cost, terminated, father, total_cost = self._pop_focal(open_queue, epsilon)
-            close_queue[state] = (father, cost, action)
-            expanded_nodes += 1
+            _, state, action, cost, terminated, father, total_cost = self._pop_focal(open_queue, epsilon)
+            close_queue[state] = (father, cost, action, total_cost)
+            all_expanded[state] = (father, cost, action, total_cost)
 
             if self.env.is_final_state(state):
-                return (*self._search_path_to_target(close_queue, state, start_state), expanded_nodes)
+                return (*self._search_path_to_target(all_expanded, state, start_state), expanded_nodes)
+            expanded_nodes += 1
             if terminated:
                 continue
 
             for new_action, new_successor in self.env.succ(state).items():
                 new_action, new_state, new_cost, new_terminated = new_action, *new_successor
-                if new_state in close_queue or new_state in open_queue:
-                    continue
-                f = (total_cost + new_cost + self._haifa_heuristic(new_state)[0]) / 2
-                open_queue[new_state] = f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+
+                new_f = (total_cost + new_cost + self._haifa_heuristic(new_state)[0]) / 2
+                if new_state not in close_queue and new_state not in open_queue:
+                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+                elif new_state in close_queue and new_cost + total_cost < close_queue[new_state][3]:
+                    close_queue.pop(new_state)
+                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+                elif new_state in open_queue and new_cost + total_cost < open_queue[new_state][6]:
+                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
 
         # The problem defined that there will always be a solution.
         raise IndexError("No solution found") 
