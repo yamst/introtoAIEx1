@@ -8,6 +8,8 @@ class SearchAgent():
     def __init__(self) -> None:
         pass
 
+    PASSWAY_COST = 100 # Assuming for now tht passway cost is always 100.
+
     def _search_path_to_target(self, close_queue: dict, last_state: int, start_state: int) -> Tuple[List[int], float]:
         total_cost = 0.0
         actions = []
@@ -16,6 +18,22 @@ class SearchAgent():
             actions.append(action)
             total_cost += cost
         return (actions[::-1], total_cost)
+    
+    def _haifa_heuristic(self, state: int) -> Tuple[float, int]:
+        # Haifa Heuristic function implementation. Returns (h, state) tuple. state is used as a tie-breaker.
+        row, col = self.env.to_row_col(state)
+        l1_distance = self.env.nrow + self.env.ncol # Upper bound.
+
+        goals = self.env.goals
+        assert goals, "There should be at least one target state - given."
+
+        for goal in goals:
+            goal_row, goal_col = self.env.to_row_col(goal)
+            distance = abs(row - goal_row) + abs(col - goal_col)
+            if distance < l1_distance:
+                l1_distance = distance
+        
+        return (min(l1_distance, self.PASSWAY_COST), state)
 
 
 class BFSGAgent(SearchAgent):
@@ -63,25 +81,8 @@ class BFSGAgent(SearchAgent):
 
 class GreedyAgent(SearchAgent):
     
-    PASSWAY_COST = 100 # Assuming for now tht passway cost is always 100.
     def __init__(self) -> None:
         self.env = None
-
-    def _haifa_heuristic(self, state: int) -> Tuple[float, int]:
-        # Haifa Heuristic function implementation. Returns (h, state) tuple. state is used as a tie-breaker.
-        row, col = self.env.to_row_col(state)
-        l1_distance = self.env.nrow + self.env.ncol # Upper bound.
-
-        goals = self.env.goals
-        assert goals, "There should be at least one target state - given."
-
-        for goal in goals:
-            goal_row, goal_col = self.env.to_row_col(goal)
-            distance = abs(row - goal_row) + abs(col - goal_col)
-            if distance < l1_distance:
-                l1_distance = distance
-        
-        return (min(l1_distance, self.PASSWAY_COST), state)
 
     def search(self, env: HaifaEnv) -> Tuple[List[int], float, int]:
         # Searches for a path to target based on the Haifa Heuristic. Returns: actions, total cost, # expanded nodes.
@@ -117,23 +118,64 @@ class GreedyAgent(SearchAgent):
         raise IndexError("No solution found")
 
 
-class AStarEpsilonAgent():
+class AStarEpsilonAgent(SearchAgent):
     def __init__(self):
-        raise NotImplementedError
+        self.env = None
+
+    def _pop_focal(self, open_queue: heapdict.heapdict, epsilon: float):
+        # Pops the full information for the state with lowest heuristic amongst the focal states.
+        minimum_f = open_queue.peekitem()[1][0]
+        focal_states = [state for state, info in open_queue.items() if info[0] <= (1 + epsilon) * minimum_f]
         
-    def h_focal(self, state: int) -> float: # heuristic for focal list (you don't have to use it)
-        pass
+        heuristics = heapdict.heapdict()
+
+        for state in focal_states:
+            heuristics[state] = self._haifa_heuristic(state)
+        
+        state_to_pop = heuristics.peekitem()[0]
+        return open_queue.pop(state_to_pop)
 
     def search(self, env: HaifaEnv, epsilon: float = None): 
-        raise NotImplementedError  
+        # Searches for a path to target based on the Haifa Heuristic. Returns: actions, total cost, # expanded nodes.
+        self.env = env
+        self.env.reset()
+
+        start_state = self.env.get_initial_state()
+        # headpict open queue, with state as key, and value: (f, state, action, cost, terminated, father, total cost).
+        # h and state deterministically deem the order of expansion. Action is used for path retrieval.
+        open_queue = heapdict.heapdict()
+        h = self._haifa_heuristic(start_state)[0]
+        open_queue[start_state] = h/2 ,start_state, None, 0, False, None, 0
+        close_queue = {} # state -> father, cost, action
+
+        expanded_nodes = 0
+        while open_queue:
+            # Extract state and relevant info from the open queue and add to the close queue.
+            f, state, action, cost, terminated, father, total_cost = self._pop_focal(open_queue, epsilon)
+            close_queue[state] = (father, cost, action)
+            expanded_nodes += 1
+
+            if self.env.is_final_state(state):
+                return (*self._search_path_to_target(close_queue, state, start_state), expanded_nodes)
+            if terminated:
+                continue
+
+            for new_action, new_successor in self.env.succ(state).items():
+                new_action, new_state, new_cost, new_terminated = new_action, *new_successor
+                if new_state in close_queue or new_state in open_queue:
+                    continue
+                f = (total_cost + new_cost + self._haifa_heuristic(new_state)[0]) / 2
+                open_queue[new_state] = f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+
+        # The problem defined that there will always be a solution.
+        raise IndexError("No solution found") 
 
 
-
-class AStarAgent():
+class AStarAgent(AStarEpsilonAgent):
     
     def __init__(self):
-        raise NotImplementedError
+        super().__init__()
 
     def search(self, env: HaifaEnv) -> Tuple[List[int], float, int]:
-        raise NotImplementedError 
+        return super().search(env, epsilon=0)
 
