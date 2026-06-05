@@ -70,7 +70,7 @@ class GreedyAgent(SearchAgent):
     def _haifa_heuristic(self, state: int) -> Tuple[float, int]:
         # Haifa Heuristic function implementation. Returns (h, state) tuple. state is used as a tie-breaker.
         row, col = self.env.to_row_col(state)
-        l1_distance = self.env.rows + self.env.cols # Upper bound.
+        l1_distance = self.env.nrow + self.env.ncol # Upper bound.
 
         goals = self.env.goals
         assert goals, "There should be at least one target state - given."
@@ -92,7 +92,7 @@ class GreedyAgent(SearchAgent):
         # headpict open queue, with state as key, and value: (h, state, action, cost, terminated, father).
         # h and state deterministically deem the order of expansion. Action is used for path retrieval.
         open_queue = heapdict.heapdict()
-        open_queue[start_state] = *self._haifa_heuristic(start_state), None, 0, False
+        open_queue[start_state] = *self._haifa_heuristic(start_state), None, 0, False, None
         close_queue = {} # state -> father, cost, action
 
         expanded_nodes = 0
@@ -111,7 +111,7 @@ class GreedyAgent(SearchAgent):
                 new_action, new_state, new_cost, new_terminated = new_action, *new_successor
                 if new_state in close_queue or new_state in open_queue:
                     continue
-                open_queue[new_state] = *self._haifa_heuristic(new_state), new_action, cost + new_cost, new_terminated, state
+                open_queue[new_state] = *self._haifa_heuristic(new_state), new_action, new_cost, new_terminated, state
 
         # The problem defined that there will always be a solution.
         raise IndexError("No solution found")
