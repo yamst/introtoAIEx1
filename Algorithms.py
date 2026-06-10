@@ -123,10 +123,10 @@ class AStarEpsilonAgent(SearchAgent):
     def __init__(self):
         self.env = None
 
-    def _pop_focal(self, open_queue: heapdict.heapdict, epsilon: float):
+    def _top_of_focal(self, open_queue: heapdict.heapdict, epsilon: float):
         # Pops the full information for the state with lowest heuristic amongst the focal states.
-        minimum_f = open_queue.peekitem()[1][0]
-        focal_states = [state for state, info in open_queue.items() if info[0] <= (1 + epsilon) * minimum_f]
+        minimum_f = open_queue.peekitem()[1]
+        focal_states = [state for state, f_value in open_queue.items() if f_value <= (1 + epsilon) * minimum_f]
         
         assert focal_states, "The minimal f item is always present"
         focal_heuristics = [self._haifa_heuristic(state)[0] for state in focal_states]
@@ -134,7 +134,7 @@ class AStarEpsilonAgent(SearchAgent):
         minimum_focal_state_index = focal_heuristics.index(minimum_focal_h)
         
         state_to_pop = focal_states[minimum_focal_state_index]
-        return open_queue.pop(state_to_pop)
+        return state_to_pop
 
     def search(self, env: HaifaEnv, epsilon: float = None): 
         # Searches for a path to target based on the Haifa Heuristic. Returns: actions, total cost, # expanded nodes.
@@ -142,18 +142,22 @@ class AStarEpsilonAgent(SearchAgent):
         self.env.reset()
 
         start_state = self.env.get_initial_state()
-        # headpict open queue, with state as key, and value: (f, state, action, cost, terminated, father, total cost).
+        # headpict open queue, with state as key, and value: f
         # h and state deterministically deem the order of expansion. Action is used for path retrieval.
         open_queue = heapdict.heapdict()
         h = self._haifa_heuristic(start_state)[0]
-        open_queue[start_state] = h/2 ,start_state, None, 0, False, None, 0
+        open_queue[start_state] = h/2
+        open_queue_info = {} # state -> state, action, cost, terminated, father, total cost).
+        open_queue_info[start_state] = start_state, None, 0, False, None, 0
         close_queue = {} # state -> father, cost, action, total_cost
         all_expanded = {} # Same structure as close_queue but without removing nodes that need to be re-expanded.
 
         expanded_nodes = 0
         while open_queue:
             # Extract state and relevant info from the open queue and add to the close queue.
-            _, state, action, cost, terminated, father, total_cost = self._pop_focal(open_queue, epsilon)
+            state_to_pop = self._top_of_focal(open_queue, epsilon)
+            open_queue.pop(state_to_pop)
+            state, action, cost, terminated, father, total_cost = open_queue_info.pop(state_to_pop)
             close_queue[state] = (father, cost, action, total_cost)
             all_expanded[state] = (father, cost, action, total_cost)
 
@@ -168,12 +172,15 @@ class AStarEpsilonAgent(SearchAgent):
 
                 new_f = (total_cost + new_cost + self._haifa_heuristic(new_state)[0]) / 2
                 if new_state not in close_queue and new_state not in open_queue:
-                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+                    open_queue[new_state] = new_f
+                    open_queue_info[new_state] = new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
                 elif new_state in close_queue and new_cost + total_cost < close_queue[new_state][3]:
                     close_queue.pop(new_state)
-                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
-                elif new_state in open_queue and new_cost + total_cost < open_queue[new_state][6]:
-                    open_queue[new_state] = new_f, new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+                    open_queue[new_state] = new_f
+                    open_queue_info[new_state] = new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
+                elif new_state in open_queue and new_cost + total_cost < open_queue_info[new_state][5]:
+                    open_queue[new_state] = new_f
+                    open_queue_info[new_state] = new_state, new_action, new_cost, new_terminated, state, total_cost + new_cost
 
         # The problem defined that there will always be a solution.
         raise IndexError("No solution found") 
